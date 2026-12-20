@@ -492,7 +492,7 @@ body::before{content:""; position:fixed; inset:0; z-index:-1; pointer-events:non
         <input type="radio" name="cmode" id="cm2" value="multi"><label for="cm2">Plusieurs articles</label>
       </div>
       <div id="multiList" class="hidden">
-        <p class="hintline">Le texte présentera chaque article en une ligne. Nom et prix sont facultatifs : sans nom, l’article est reconnu sur la photo ; sans prix, aucun prix n’est cité. 6 articles maximum.</p>
+        <p class="hintline">Le texte présentera chaque article en une ligne. Nom et prix sont facultatifs : sans nom, l’article est reconnu sur la photo ; sans prix, aucun prix n’est cité. 12 articles maximum (8 dans un carrousel, 12 en Reel).</p>
         <div id="multiRows"></div>
         <label for="mRange">Fourchette de prix <span class="hint">(facultatif)</span></label>
         <input type="text" id="mRange" placeholder="Ex. de 5 à 59 €">
@@ -1120,6 +1120,8 @@ body::before{content:""; position:fixed; inset:0; z-index:-1; pointer-events:non
   let photos = [], photoBlob = null, photoImg = null, multiVals = [];
   const multiOk = () => photos.length > 1 && ["nouveaute", "info"].includes(radioVal("ptype"));
   const isMulti = () => multiOk() && radioVal("cmode") === "multi";
+  // 12 photos ou articles au plus ; un carrousel Instagram/Facebook n'accepte que 10 images (couverture et horaires compris)
+  const MAX_ITEMS = 12, MAX_CAR_ITEMS = 8;
   function renderMulti(){
     const show = multiOk(), multi = isMulti();
     $("multiBox").classList.toggle("hidden", !show);
@@ -1127,7 +1129,7 @@ body::before{content:""; position:fixed; inset:0; z-index:-1; pointer-events:non
     $("singleFields").classList.toggle("hidden", multi);
     const box = $("multiRows"); box.innerHTML = "";
     if (!multi) return;
-    photos.slice(0, 6).forEach((ph, i) => {
+    photos.slice(0, MAX_ITEMS).forEach((ph, i) => {
       const v = multiVals[i] || (multiVals[i] = {name: "", price: ""});
       const row = document.createElement("div"); row.className = "mrow";
       const t = document.createElement("div"); t.className = "mt";
@@ -1219,7 +1221,8 @@ body::before{content:""; position:fixed; inset:0; z-index:-1; pointer-events:non
     let image = null, images = null;
     if (p && p.multi && photos.length > 1){
       images = [];   // une photo par article, allégée pour rester rapide et économique
-      for (const ph of photos.slice(0, 6)) images.push(await b64(await downscale(ph.img, 768)));
+      const n = Math.min(photos.length, MAX_ITEMS), px = n > 6 ? 640 : 768;
+      for (const ph of photos.slice(0, n)) images.push(await b64(await downscale(ph.img, px)));
     } else if (photoBlob) image = await b64(photoBlob);
     const resp = await fetch(RELAY_URL, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(images ? {code, prompt, images} : {code, prompt, image})});
     const data = await resp.json().catch(() => ({}));
@@ -1274,7 +1277,7 @@ body::before{content:""; position:fixed; inset:0; z-index:-1; pointer-events:non
     const p = collectPostBase();
     if (isMulti()){
       p.multi = true; p.range = $("mRange").value.trim();
-      p.items = photos.slice(0, 6).map((_, i) => ({name: ((multiVals[i] || {}).name || "").trim(), price: ((multiVals[i] || {}).price || "").trim()}));
+      p.items = photos.slice(0, MAX_ITEMS).map((_, i) => ({name: ((multiVals[i] || {}).name || "").trim(), price: ((multiVals[i] || {}).price || "").trim()}));
       if (p.type === "nouveaute"){ p.item = ""; p.price = ""; p.state = ""; }
     }
     p.tone = postTone();
@@ -1409,7 +1412,7 @@ ${toneRule(p, s, strict)}
 ${prof().rules.join("\n")}
 - Dans les deux premières lignes, cite naturellement le type d’article et la ville du magasin (${s.city || "la ville"}) : ce sont les mots que les clients tapent dans la recherche Instagram.
 ${fact ? "- STYLE FACTUEL : parle uniquement du produit et du magasin. Dis ce qu’est l’article, ce qu’on voit sur la photo (couleur, matière, détails visibles), son état s’il est donné et son prix. Aucune mise en situation, aucune ambiance, aucune image du type « au coin du feu », aucun humour, aucune métaphore, aucune question aux clients.\n- Termine par une phrase simple qui invite à passer en magasin ou à réserver par message." : "- Termine le texte, juste avant les horaires, par une question courte et simple qui donne envie de répondre en commentaire, en plus de l’invitation à passer en magasin."}
-${p.multi ? "- Structure : une accroche d’ensemble en première ligne (par exemple un arrivage), puis UNE ligne courte par article, dans l’ordre des photos, qui commence par " + (s.emoji === "aucun" ? "un tiret" : "un émoji adapté à l’article") + " et donne son nom simple (avec son prix seulement s’il est fourni), sans entrer dans les détails ; puis la question et l’appel à l’action (" + prof().cta + ")." : (fact ? "- 3 à 5 lignes courtes : le nom de l’article et la ville en première ligne, puis sa description, puis le prix et l’invitation à passer." : "- 4 à 8 lignes courtes, une accroche forte en première ligne, un appel à l’action (" + prof().cta + ").")}
+${p.multi ? "- Structure : une accroche d’ensemble en première ligne (par exemple un arrivage), puis UNE ligne courte par article" + (p.items.length > 6 ? " (très courte : nom et prix seulement, car il y en a " + p.items.length + ")" : "") + ", dans l’ordre des photos, qui commence par " + (s.emoji === "aucun" ? "un tiret" : "un émoji adapté à l’article") + " et donne son nom simple (avec son prix seulement s’il est fourni), sans entrer dans les détails ; puis la question et l’appel à l’action (" + prof().cta + ")." : (fact ? "- 3 à 5 lignes courtes : le nom de l’article et la ville en première ligne, puis sa description, puis le prix et l’invitation à passer." : "- 4 à 8 lignes courtes, une accroche forte en première ligne, un appel à l’action (" + prof().cta + ").")}
 - Termine par les horaires/adresse s’ils sont fournis.
 - Aère le texte pour qu’il se lise bien sur téléphone : laisse une ligne vide (\\n\\n) entre l’accroche, le corps du texte, la question finale, la signature et les horaires. Les lignes d’une même liste restent collées entre elles.
 - Propose au maximum 5 hashtags pertinents au total, en comptant les hashtags fixes du magasin.
@@ -2297,8 +2300,8 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
     const mos = kind() === "carousel" && current.p && current.p.multi && photos.length > 1;
     const list = [mos ? {t:"cover", ph: photos[0], mosaic: true} : {t:"cover", ph: photos[0] || null}];
     if (kind() === "carousel"){
-      if (mos) photos.slice(0, 6).forEach((ph, k) => list.push({t:"photo", ph, n: k}));
-      else photos.slice(1).forEach((ph, k) => list.push({t:"photo", ph, n: k + 1}));
+      if (mos) photos.slice(0, MAX_CAR_ITEMS).forEach((ph, k) => list.push({t:"photo", ph, n: k}));
+      else photos.slice(1, 10 - (current.s && current.s.hours ? 1 : 0)).forEach((ph, k) => list.push({t:"photo", ph, n: k + 1}));
       if (current.s && current.s.hours) list.push({t:"infos", ph:null});
     }
     return list;
@@ -2311,8 +2314,8 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
   function reelSlides(){
     const multi = !!(current.p && current.p.multi);
     const list = [multi ? {t:"cover", ph: photos[0], mosaic: true} : {t:"cover", ph: photos[0]}];
-    if (multi) photos.slice(0, 6).forEach((ph, k) => list.push({t:"photo", ph, n: k, reel: true}));
-    else photos.slice(1, 10).forEach((ph, k) => list.push({t:"photo", ph, n: k + 1, reel: true}));
+    if (multi) photos.slice(0, MAX_ITEMS).forEach((ph, k) => list.push({t:"photo", ph, n: k, reel: true}));
+    else photos.slice(1, MAX_ITEMS).forEach((ph, k) => list.push({t:"photo", ph, n: k + 1, reel: true}));
     list.push({t:"infos", ph: null, reel: true});
     return list;
   }
@@ -2795,7 +2798,7 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
     if (slide.t === "photo"){
       drawBg(x, F, slide.ph, brand, 99);
       if (!slide.reel) drawPill(x, F.side, F.top, (idx + 1) + " / " + total, tcolor);
-      if (p.multi && slide.n < 6) drawItemLabel(x, F, slide.n);
+      if (p.multi && slide.n < MAX_ITEMS) drawItemLabel(x, F, slide.n);
       drawBand(x, F, s, brand, true);
       drawEvin(x, F);
       return;
@@ -3037,8 +3040,12 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
     let hint = k === "video" && isVid()
       ? `Vidéo produit : les ${Math.round(DUR)} premières secondes de ta vidéo, sans le son, avec ton titre, ton prix et ton badge. Elle part en Reel sur Instagram et Facebook, et en vidéo sur TikTok. Décoche pour publier une image tirée de la vidéo.`
       : KIND_HINT[k];
-    if (k === "video" && isReel()) hint = `Diaporama : tes ${Math.min(photos.length, current.p && current.p.multi ? 6 : 10)} photos s’enchaînent avec un léger zoom et un fondu. La 1re porte ton titre, ton prix et ton badge ; la vidéo finit sur le nom du magasin${current.s && current.s.hours ? " et tes horaires" : ""}. Elle part en Reel sur Instagram et Facebook, et en vidéo sur TikTok. Ajoute la musique dans l’appli. Décoche pour revenir au carrousel.`;
+    if (k === "video" && isReel()) hint = `Diaporama : tes ${Math.min(photos.length, MAX_ITEMS)} photos s’enchaînent avec un léger zoom et un fondu. La 1re porte ton titre, ton prix et ton badge ; la vidéo finit sur le nom du magasin${current.s && current.s.hours ? " et tes horaires" : ""}. Elle part en Reel sur Instagram et Facebook, et en vidéo sur TikTok. Ajoute la musique dans l’appli. Décoche pour revenir au carrousel.`;
     if (k === "video" && !isVid() && bufOn()) hint = hint.replace("Ajoute la musique dans l’appli. ", "");
+    if (k === "carousel"){
+      const used = slides().filter(x => x.t !== "infos").length - (current.p && current.p.multi ? 1 : 0), have = Math.min(photos.length, MAX_ITEMS);
+      if (have > used) hint = `Un carrousel Instagram ou Facebook ne prend que 10 images : ${used} ${current.p && current.p.multi ? "articles" : "photos"} sur ${have} y figurent. Coche « Publier en vidéo (réel) » pour toutes les montrer.`;
+    }
     $("kindHint").textContent = hint;
     $("makeVideo").classList.toggle("hidden", k !== "video");
     $("makeVideo").textContent = `Créer la vidéo (${Math.round(isReel() ? reelTotal() : DUR)} s)`;
