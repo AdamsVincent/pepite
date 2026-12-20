@@ -2304,6 +2304,51 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
     return list;
   }
 
+  // ---------- Reel diaporama : plusieurs photos enchaînées ----------
+  // Couverture animée (titre, prix, badge), puis une photo par image (ou par article), puis une carte de fin.
+  const isReel = () => kind() === "video" && !isVid() && photos.length > 1;
+  const REEL = {cover: 3.2, photo: 2.2, end: 2.6, fade: 0.45, zoom: 0.05};
+  function reelSlides(){
+    const multi = !!(current.p && current.p.multi);
+    const list = [multi ? {t:"cover", ph: photos[0], mosaic: true} : {t:"cover", ph: photos[0]}];
+    if (multi) photos.slice(0, 6).forEach((ph, k) => list.push({t:"photo", ph, n: k, reel: true}));
+    else photos.slice(1, 10).forEach((ph, k) => list.push({t:"photo", ph, n: k + 1, reel: true}));
+    list.push({t:"infos", ph: null, reel: true});
+    return list;
+  }
+  function reelPlan(){
+    let at = 0;
+    return reelSlides().map((sl, i) => { const d = sl.t === "cover" ? REEL.cover : sl.t === "infos" ? REEL.end : REEL.photo; const o = {sl, i, at, d}; at += d; return o; });
+  }
+  const reelTotal = () => { const pl = reelPlan(), l = pl[pl.length - 1]; return l.at + l.d; };
+  let reelCache = {}, _rOff = null;
+  const reelCanvas = (F) => { const c = document.createElement("canvas"); c.width = F.w; c.height = F.h; return c; };
+  // Images fixes (photos, carte de fin) dessinées une seule fois, puis zoomées doucement
+  function reelStatic(F, o){
+    const key = o.i + ":" + F.w + "x" + F.h;
+    if (!reelCache[key]){ const c = reelCanvas(F); drawSlide(c.getContext("2d"), F, o.sl, o.i, 1, 99); reelCache[key] = c; }
+    return reelCache[key];
+  }
+  function drawReelSeg(x, F, o, lt){
+    if (o.sl.t === "cover"){ drawSlide(x, F, o.sl, 0, 1, lt); return; }
+    const c = reelStatic(F, o), z = 1 + REEL.zoom * Math.max(0, Math.min(1, lt / o.d));
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
+    x.fillStyle = "#000"; x.fillRect(0, 0, F.w, F.h);
+    if (o.sl.t === "infos"){ x.drawImage(c, 0, 0); return; }   // la carte de fin ne bouge pas : texte bien lisible
+    x.drawImage(c, (F.w - F.w * z) / 2, (F.h - F.h * z) / 2, F.w * z, F.h * z);
+  }
+  function drawReel(x, F, t){
+    const pl = reelPlan();
+    let i = pl.findIndex(o => t < o.at + o.d); if (i < 0) i = pl.length - 1;
+    const o = pl[i]; drawReelSeg(x, F, o, t - o.at);
+    const nx = pl[i + 1], into = t - (o.at + o.d - REEL.fade);
+    if (nx && into > 0){   // fondu vers l'image suivante
+      if (!_rOff || _rOff.width !== F.w || _rOff.height !== F.h) _rOff = reelCanvas(F);
+      drawReelSeg(_rOff.getContext("2d"), F, nx, 0);
+      x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = Math.min(1, into / REEL.fade); x.drawImage(_rOff, 0, 0); x.globalAlpha = 1;
+    }
+  }
+
   // Mises en page sans détourage : fond flouté, cadre vitrine, carte magazine
   function blurOf(ph, img){
     if (!ph._lb || ph._lbSrc !== img){
@@ -2749,7 +2794,7 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
 
     if (slide.t === "photo"){
       drawBg(x, F, slide.ph, brand, 99);
-      drawPill(x, F.side, F.top, (idx + 1) + " / " + total, tcolor);
+      if (!slide.reel) drawPill(x, F.side, F.top, (idx + 1) + " / " + total, tcolor);
       if (p.multi && slide.n < 6) drawItemLabel(x, F, slide.n);
       drawBand(x, F, s, brand, true);
       drawEvin(x, F);
@@ -2758,10 +2803,11 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
     if (slide.t === "infos"){
       drawBg(x, F, null, brand, 99);
       const light = isLight(brand), ink = light ? "#1B2A4A" : "#fff";
-      drawPill(x, F.side, F.top, (idx + 1) + " / " + total, tcolor);
+      if (!slide.reel) drawPill(x, F.side, F.top, (idx + 1) + " / " + total, tcolor);
       const tu = /tutoie/.test((p && p.tone) || s.tone || "");
       const head = tu ? "On t’attend !" : "On vous attend !";
-      const bodyLines = wrap(x, s.hours, W - F.side - F.right, '700 50px "Atkinson Hyperlegible", sans-serif').slice(0, 6);
+      const endTxt = s.hours || (slide.reel ? [s.name, s.city].filter(Boolean).join(" · ") : "");
+      const bodyLines = wrap(x, endTxt, W - F.side - F.right, '700 50px "Atkinson Hyperlegible", sans-serif').slice(0, 6);
       const bodyH = bodyLines.length * 66;
       let y = H - F.bottom - 140 - bodyH;
       x.fillStyle = ink; x.font = theme().head(104); setTrack(x, theme().track);
@@ -2860,6 +2906,12 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
       v.currentTime = 0; v.play().catch(() => {});
       const step = () => { if (v.currentTime >= DUR || v.ended){ v.currentTime = 0; v.play().catch(() => {}); } drawSlide(pctx, F, slide, 0, 1, v.currentTime); animId = requestAnimationFrame(step); };
       animId = requestAnimationFrame(step); return;
+    }
+    if (isReel()){
+      if (reduced()){ drawSlide(pctx, F, reelSlides()[0], 0, 1, 99); return; }
+      const T = reelTotal(), st = performance.now();
+      const stepR = (now) => { drawReel(pctx, F, ((now - st) / 1000) % (T + 0.6)); animId = requestAnimationFrame(stepR); };
+      animId = requestAnimationFrame(stepR); return;
     }
     if (reduced()){ drawSlide(pctx, F, slide, 0, 1, 99); return; }
     const start = performance.now();
@@ -2979,15 +3031,17 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
     done = {}; tried = {}; videoFile = null; cache = {}; pub("");
     try { await Promise.all([document.fonts.load('800 96px "Bricolage Grotesque"'), document.fonts.load('700 40px "Atkinson Hyperlegible"'), ...(THEME_FONTS[(store && store.theme) || "classique"] || []).map(f => document.fonts.load(f))]); } catch(e){}
     DUR = isVid() ? photos[0].vdur : 7;
+    reelCache = {};
     directDone = {};
     const k = kind();
     let hint = k === "video" && isVid()
       ? `Vidéo produit : les ${Math.round(DUR)} premières secondes de ta vidéo, sans le son, avec ton titre, ton prix et ton badge. Elle part en Reel sur Instagram et Facebook, et en vidéo sur TikTok. Décoche pour publier une image tirée de la vidéo.`
       : KIND_HINT[k];
+    if (k === "video" && isReel()) hint = `Diaporama : tes ${Math.min(photos.length, current.p && current.p.multi ? 6 : 10)} photos s’enchaînent avec un léger zoom et un fondu. La 1re porte ton titre, ton prix et ton badge ; la vidéo finit sur le nom du magasin${current.s && current.s.hours ? " et tes horaires" : ""}. Elle part en Reel sur Instagram et Facebook, et en vidéo sur TikTok. Ajoute la musique dans l’appli. Décoche pour revenir au carrousel.`;
     if (k === "video" && !isVid() && bufOn()) hint = hint.replace("Ajoute la musique dans l’appli. ", "");
     $("kindHint").textContent = hint;
     $("makeVideo").classList.toggle("hidden", k !== "video");
-    $("makeVideo").textContent = `Créer la vidéo (${Math.round(DUR)} s)`;
+    $("makeVideo").textContent = `Créer la vidéo (${Math.round(isReel() ? reelTotal() : DUR)} s)`;
     renderTabs(); renderPreview(); renderPubList();
     if (k !== "video"){
       const id = ++buildId;
@@ -3014,7 +3068,8 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
       $("makeVideo").disabled = true; $("makeVideo").textContent = "Préparation de la photo vivante…";
       try { await computeMask(photos[0]); } catch (e) {}
     }
-    const F = SPECS.video, slide = slides()[0];
+    const F = SPECS.video, slide = slides()[0], reel = isReel(), RT = reel ? reelTotal() : DUR;
+    if (reel) reelCache = {};
     stopAnim(); cv.width = F.w; cv.height = F.h; videoFile = null; renderPubList();
     $("makeVideo").disabled = true; $("makeVideo").textContent = "Enregistrement de la vidéo…";
     const chunks = [];
@@ -3026,8 +3081,8 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour (dans les texte
     const start = performance.now();
     const step = (now) => {
       const t = v ? v.currentTime : (now - start) / 1000;
-      drawSlide(pctx, F, slide, 0, 1, t);
-      if (t < DUR && !(v && v.ended)) requestAnimationFrame(step); else { if (v) v.pause(); rec.stop(); }
+      if (reel) drawReel(pctx, F, Math.min(t, RT)); else drawSlide(pctx, F, slide, 0, 1, t);
+      if (t < RT && !(v && v.ended)) requestAnimationFrame(step); else { if (v) v.pause(); rec.stop(); }
     };
     requestAnimationFrame(step);
     await ended;
